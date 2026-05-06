@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    * { margin:0; padding:0; }
+    body { background:#000; display:flex; justify-content:center; align-items:center; height:100vh; }
+  </style>
+</head>
+<body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.4.2/pixi.min.js"></script>
+<script>
+(async () => {
+
+  const W = 1280, H = 720;
+  const app = new PIXI.Application({ width:W, height:H, backgroundColor:0x111111 });
+  document.body.appendChild(app.view);
+
+  const resize = () => {
+    const s = Math.min(window.innerWidth/W, window.innerHeight/H);
+    app.view.style.width  = W*s+'px';
+    app.view.style.height = H*s+'px';
+  };
+  window.addEventListener('resize', resize);
+  resize();
+
+  // carrega assets
+  await PIXI.Assets.load([
+    { alias:'bg',   src:'./assets/background.png' },
+    { alias:'cell', src:'./assets/Cell_00.png' },
+    ...Array.from({length:12}, (_,i) => ({
+      alias:`fox${i}`,
+      src:`./assets/idle/Fox-Idle_${String(i).padStart(2,'0')}.png`
+    }))
+  ]);
+
+  // ── FUNDO ──────────────────────────────────────────────────
+  const bg = PIXI.Sprite.from('bg');
+  bg.width=W; bg.height=H;
+  app.stage.addChild(bg);
+
+  // overlay escuro geral
+  const ov = new PIXI.Graphics();
+  ov.beginFill(0x000000,0.45).drawRect(0,0,W,H).endFill();
+  app.stage.addChild(ov);
+
+  // ── LOGO ───────────────────────────────────────────────────
+  // placa dourada
+  const logoPlate = new PIXI.Graphics();
+  logoPlate.beginFill(0xc8860a).drawRoundedRect(W/2-160, 8, 320, 58, 12).endFill();
+  logoPlate.beginFill(0xffe066).drawRoundedRect(W/2-155, 11, 310, 52, 10).endFill();
+  app.stage.addChild(logoPlate);
+
+  const logo = new PIXI.Text('BANK ROBBERY', {
+    fontSize:36, fontWeight:'bold', fill:'#7a3300',
+    stroke:'#c86000', strokeThickness:2, letterSpacing:4
+  });
+  logo.anchor.set(0.5); logo.x=W/2; logo.y=37;
+  app.stage.addChild(logo);
+
+  // ── GRID ───────────────────────────────────────────────────
+  const COLS=5, ROWS=4, CW=142, CH=118;
+  const GX = (W - COLS*CW) / 2 - 20;
+  const GY = 78;
+  const GW = COLS*CW, GH = ROWS*CH;
+
+  // moldura externa do grid (estilo metal)
+  const frame = new PIXI.Graphics();
+  frame.lineStyle(6, 0x888888).drawRoundedRect(GX-14, GY-10, GW+28, GH+20, 14);
+  frame.lineStyle(3, 0x444444).drawRoundedRect(GX-10, GY-6,  GW+20, GH+12, 12);
+  frame.beginFill(0x0a0a0a,1).drawRoundedRect(GX-8, GY-4, GW+16, GH+8, 10).endFill();
+  app.stage.addChild(frame);
+
+  // simbolos e cores
+  const SYMS  = ['J','A','K','Q','10','A'];
+  const CORES = [0x44ff44, 0xff4444, 0x4488ff, 0xaa44ff, 0xffdd00, 0xff8800];
+  const cells = [];
+
+  for (let r=0; r<ROWS; r++) {
+    for (let c=0; c<COLS; c++) {
+      const x = GX + c*CW, y = GY + r*CH;
+
+      // fundo da célula
+      const cel = new PIXI.Graphics();
+      cel.beginFill(0x111111).drawRect(x+1, y+1, CW-2, CH-2).endFill();
+      app.stage.addChild(cel);
+
+      // linha vermelha separadora (coluna)
+      if (c < COLS-1) {
+        const ln = new PIXI.Graphics();
+        ln.lineStyle(2, 0xcc0000, 0.9).moveTo(x+CW, y).lineTo(x+CW, y+CH);
+        app.stage.addChild(ln);
+      }
+
+      // simbolo
+      const idx = Math.floor(Math.random()*SYMS.length);
+      const sym = new PIXI.Text(SYMS[idx], {
+        fontSize: SYMS[idx]==='10' ? 62 : 72,
+        fontWeight:'bold',
+        fill: CORES[idx],
+        stroke:'#000000',
+        strokeThickness: 5,
+        dropShadow:true, dropShadowColor:'#000', dropShadowBlur:6, dropShadowDistance:2
+      });
+      sym.anchor.set(0.5);
+      sym.x = x+CW/2;
+      sym.y = y+CH/2;
+      app.stage.addChild(sym);
+      cells.push({ sym, idx });
+    }
+  }
+
+  // linhas horizontais vermelhas
+  for (let r=1; r<ROWS; r++) {
+    const ln = new PIXI.Graphics();
+    ln.lineStyle(2, 0xcc0000, 0.9)
+      .moveTo(GX, GY+r*CH).lineTo(GX+GW, GY+r*CH);
+    app.stage.addChild(ln);
+  }
+
+  // ── FOX (direita) ──────────────────────────────────────────
+  const fox = new PIXI.AnimatedSprite(
+    Array.from({length:12},(_,i)=>PIXI.Texture.from(`fox${i}`))
+  );
+  fox.animationSpeed=0.18; fox.play();
+  fox.anchor.set(0.5,1);
+  fox.scale.set(0.72);
+  fox.x = GX + GW + 130;
+  fox.y = GY + GH + 20;
+  app.stage.addChild(fox);
+
+  // ── PAINEL INFERIOR ────────────────────────────────────────
+  const PY = GY + GH + 12;
+  const PH = 80;
+  const panel = new PIXI.Graphics();
+  panel.beginFill(0x1a1a1a, 0.95).drawRect(GX-14, PY, GW+28, PH).endFill();
+  panel.lineStyle(2, 0x555555).drawRect(GX-14, PY, GW+28, PH);
+  app.stage.addChild(panel);
+
+  // função cria caixinha de valor
+  function makeBox(label, value, x, y) {
+    const bw=160, bh=52;
+    const b = new PIXI.Graphics();
+    b.beginFill(0x2a2a00).drawRoundedRect(x-bw/2, y-bh/2, bw, bh, 8).endFill();
+    b.lineStyle(2, 0x888800).drawRoundedRect(x-bw/2, y-bh/2, bw, bh, 8);
+    app.stage.addChild(b);
+
+    const lbl = new PIXI.Text(label, { fontSize:13, fill:'#aaaaaa', letterSpacing:2 });
+    lbl.anchor.set(0.5); lbl.x=x; lbl.y=y-14;
+    app.stage.addChild(lbl);
+
+    const val = new PIXI.Text(value, { fontSize:22, fontWeight:'bold', fill:'#ffdd00' });
+    val.anchor.set(0.5); val.x=x; val.y=y+10;
+    app.stage.addChild(val);
+    return val;
+  }
+
+  let balance=6000, bet=100;
+  const PYC = PY + PH/2;
+  const vBalance = makeBox('BALANCE', '$ '+balance, GX+80,  PYC);
+  const vWin      = makeBox('WIN',     '$ 0',        W/2-20, PYC);
+  const vBet      = makeBox('BET',     '$ '+bet,     GX+GW-80, PYC);
+
+  // ── BOTÃO SPIN (vermelho) ──────────────────────────────────
+  const SX = GX+GW+10, SY = PYC;
+  const btnSpin = new PIXI.Graphics();
+  const drawSpin = (h) => {
+    btnSpin.clear();
+    // sombra
+    btnSpin.beginFill(0x550000,0.5).drawCircle(SX+3,SY+4,46).endFill();
+    // botão
+    btnSpin.beginFill(h ? 0xff2200 : 0xdd0000).drawCircle(SX,SY,46).endFill();
+    btnSpin.lineStyle(3, 0xff8866).drawCircle(SX,SY,46);
+    btnSpin.lineStyle(2, 0xffffff, 0.2).drawCircle(SX,SY,38);
+  };
+  drawSpin(false);
+  app.stage.addChild(btnSpin);
+
+  const txtSpin = new PIXI.Text('SPIN', {
+    fontSize:20, fontWeight:'bold', fill:'#ffffff', letterSpacing:3
+  });
+  txtSpin.anchor.set(0.5); txtSpin.x=SX; txtSpin.y=SY;
+  app.stage.addChild(txtSpin);
+
+  btnSpin.eventMode='static'; btnSpin.cursor='pointer';
+  btnSpin.hitArea=new PIXI.Circle(SX,SY,46);
+  btnSpin.on('pointerover', ()=>drawSpin(true));
+  btnSpin.on('pointerout',  ()=>drawSpin(false));
+  btnSpin.on('pointerup',   ()=>doSpin());
+
+  // botões bet - / +
+  function mkSmallBtn(label, x, y, fn) {
+    const c = new PIXI.Container();
+    c.eventMode='static'; c.cursor='pointer';
+    const g = new PIXI.Graphics();
+    const draw = (h) => {
+      g.clear();
+      g.beginFill(h?0x44aa44:0x228822).drawCircle(0,0,22).endFill();
+      g.lineStyle(2,0x88ff88).drawCircle(0,0,22);
+    };
+    draw(false); c.addChild(g);
+    const t = new PIXI.Text(label, { fontSize:22, fontWeight:'bold', fill:'#fff' });
+    t.anchor.set(0.5); c.addChild(t);
+    c.x=x; c.y=y;
+    c.on('pointerover',()=>draw(true));
+    c.on('pointerout', ()=>draw(false));
+    c.on('pointerup',  fn);
+    app.stage.addChild(c);
+  }
+  mkSmallBtn('−', SX-58, SY, ()=>{ bet=Math.max(1,bet-10); vBet.text='$ '+bet; });
+  mkSmallBtn('+', SX+58, SY, ()=>{ bet=Math.min(500,bet+10); vBet.text='$ '+bet; });
+
+  // ── SPIN LOGIC ─────────────────────────────────────────────
+  let girando=false;
+  function doSpin() {
+    if (girando||balance<bet) return;
+    girando=true; balance-=bet;
+    vBalance.text='$ '+balance;
+    vWin.text='$ 0';
+    txtSpin.text='•••';
+
+    let f=0;
+    const t=app.ticker.add(()=>{
+      f++;
+      if (f%3===0)
+        cells.forEach(c => {
+          c.idx = Math.floor(Math.random()*SYMS.length);
+          c.sym.text = SYMS[c.idx];
+          c.sym.style.fill = CORES[c.idx];
+        });
+      if (f>=40) {
+        app.ticker.remove(t);
+        cells.forEach(c => {
+          c.idx = Math.floor(Math.random()*SYMS.length);
+          c.sym.text = SYMS[c.idx];
+          c.sym.style.fill = CORES[c.idx];
+        });
+        // checa linha do meio (row 1: células 5-9)
+        const mid = cells.slice(5,10);
+        let win = 0;
+        if (mid.every(c=>c.idx===mid[0].idx))                          { win=bet*50; showMsg('🎉 JACKPOT!'); }
+        else if (mid[0].idx===mid[1].idx&&mid[1].idx===mid[2].idx)     { win=bet*5;  showMsg('WIN!'); }
+        if (win>0) { balance+=win; vBalance.text='$ '+balance; vWin.text='$ '+win; }
+        girando=false; txtSpin.text='SPIN'; drawSpin(false);
+      }
+    });
+  }
+
+  function showMsg(msg) {
+    const t = new PIXI.Text(msg, {
+      fontSize:80, fontWeight:'bold', fill:'#ffd700',
+      stroke:'#000', strokeThickness:7,
+      dropShadow:true, dropShadowBlur:16, dropShadowDistance:0
+    });
+    t.anchor.set(0.5); t.x=W/2; t.y=H/2; t.alpha=0;
+    app.stage.addChild(t);
+    let e=0;
+    const tick=app.ticker.add(()=>{
+      e++;
+      t.alpha = e<15 ? e/15 : Math.max(0,1-(e-40)/20);
+      if (e>60) { app.ticker.remove(tick); if(!t.destroyed) t.destroy(); }
+    });
+  }
+
+  // fox flutua
+  let time=0;
+  app.ticker.add(()=>{ time+=0.02; fox.y = GY+GH+20+Math.sin(time)*5; });
+
+})();
+</script>
+</body>
+</html>
